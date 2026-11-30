@@ -2,14 +2,6 @@
 
 지하철 데이터를 그래프로 구성하고, 최단시간·최소환승·대안 경로를 찾는다. 설계의 핵심은 **데이터 읽기, 객체 관리, 경로 탐색, 결과 계산의 책임을 구분하고 필요한 동작을 객체에 맡기는 것**이다.
 
-## 목차
-
-1. [구조와 클래스별 책임](#structure)
-2. [SOLID 적용 근거](#solid)
-3. [경로 탐색 흐름](#flow)
-4. [사용 예시와 반환 규칙](#usage)
-
-<a id="structure"></a>
 ## 1. 구조와 클래스별 책임
 
 ```text
@@ -39,9 +31,8 @@ classes/
 | [RouteFinder](routing/route_finder.py) | 경로 탐색, 복원, 역 재방문 없는 대안 비교 | `_dijkstra`, `best_route`, `route_options` |
 | [service_time](service_time.py) | 요일 검사, 운행일 기준 시간 변환과 30분 시간대 선택 | `check_day`, `departure_seconds`, `congestion_slot` |
 
-예를 들어 가락시장 `Station` 하나에 3호선·8호선 `Vertex`가 속한다. 정점 사이는 탑승 또는 환승 간선으로 연결되고, 탐색 결과는 간선 목록을 가진 `Route`로 반환된다.
+예를 들어 석계 `Station` 하나에 1호선·6호선 `Vertex`가 속한다. 정점 사이는 탑승 또는 환승 간선으로 연결되고, 탐색 결과는 간선 목록을 가진 `Route`로 반환된다. CSV 출처·컬럼·생성 방법은 [Data README](../Data/README.md)를 참고한다.
 
-<a id="solid"></a>
 ## 2. SOLID 적용 근거
 
 ### 한눈에 보기
@@ -58,28 +49,24 @@ classes/
 
 ### 1. S — 단일 책임 원칙 (SRP)
 
-**뜻:** 클래스가 맡은 책임을 명확히 해서, 서로 다른 이유의 변경이 한 클래스에 몰리지 않도록 한다.
+**우리 코드:** 바뀌는 이유가 다른 규칙은 서로 다른 곳에 둔다. 한 가지 이유로는 한 곳만 고친다.
 
-**우리 코드:** 읽기·탐색·계산을 각각 분리했다.
-
-| 담당 | 책임 |
+| 변경 이유 | 고치는 곳 |
 |---|---|
-| `CongestionDataLoader` | CSV 읽기·입력 검사 |
-| `Station`, `Vertex`, `Edge` | 역·정점·간선의 정보와 연결 규칙 관리 |
-| `SubwayGraph` | 그래프 구성·조회 및 탐색 요청 전달 |
-| `RouteFinder` | 경로 탐색 |
-| `Route` | 경로 결과 계산 |
-| `service_time.py` | 시간 변환 규칙 |
+| CSV 열 구성·값 검사 규칙 | `CongestionDataLoader` |
+| 방향별 환승·탑승 규칙 | `TransferEdge`·`RideEdge`의 `next_state()` |
+| 탐색 알고리즘·대안 경로 기준 | `RouteFinder` |
+| 경로 결과 계산(시간·거리·평균 혼잡도) | `Route` |
+| 운행일·30분 시간대 규칙 | `service_time.py` |
+| 화면 응답 형식 | `views/` (표시는 프론트) |
 
-**예시:** CSV 열 구성이 달라지면 로더를, 시간대 계산 규칙이 달라지면 `service_time.py`를 수정한다. 화면 표시는 프론트가 담당한다.
+**예시:** CSV 열 구성이 달라져도 탐색 코드는 그대로이고, 시간대 계산 규칙이 달라져도 로더는 그대로다.
 
-**핵심:** 모델이 다른 역 소속 정점이나 음수 비용을 거부하는 것은 자기 규칙을 지키는 책임이다. 이를 모두 로더로 옮길 필요는 없다.
+**핵심:** 값 검사(빈칸·형식·중복)는 로더 한 곳에서만 한다. `Station`·`Vertex`·`Edge`는 검사를 통과한 값과 자기 동작(방향 규칙, 혼잡도 조회)만 가진다.
 
 ---
 
 ### 2. O — 개방·폐쇄 원칙 (OCP)
-
-**뜻:** 기존 핵심 코드를 계속 고치기보다, 새로운 동작을 추가할 수 있는 지점을 마련한다.
 
 **우리 코드:** `priority` 함수로 경로 비교 기준을 바꾼다.
 
@@ -94,11 +81,11 @@ route = graph.shortest("서울역", "강남", priority=transfers_first)
 
 **핵심:** 다익스트라 본문은 그대로 두고 비용 함수를 바꾼다. 새 함수는 간선별로 합산 가능한 **음수가 아닌 비용 두 개**를 반환해야 한다.
 
+**한계:** `Route`의 탑승 구간 계산과 대안 탐색 일부는 `isinstance(edge, RideEdge)`를 사용한다. 새 종류의 간선을 추가하면 이 부분은 수정해야 한다.
+
 ---
 
 ### 3. L — 리스코프 치환 원칙 (LSP)
-
-**뜻:** 부모 타입을 사용하는 코드에서 자식 객체도 약속된 동작을 지켜 사용할 수 있어야 한다.
 
 **우리 코드:** `RideEdge`와 `TransferEdge`는 `Edge`를 상속하고 공통 이동 계약을 따른다.
 
@@ -120,8 +107,6 @@ next_state = edge.next_state(previous_code, required_next)
 
 ### 4. I — 인터페이스 분리 원칙 (ISP)
 
-**뜻:** 객체가 사용하지 않는 기능까지 구현하도록 요구하지 않는다.
-
 **우리 코드:** 공통 이동 기능과 탑승 전용 혼잡도 기능을 나눴다.
 
 ```text
@@ -137,8 +122,6 @@ Edge                 → cost(), next_state(), is_transfer
 ---
 
 ### 5. D — 의존성 역전 원칙 (DIP)
-
-**뜻:** 상위 기능이 특정 구현에만 묶이지 않고, 필요한 동작의 계약을 통해 하위 기능을 사용하도록 한다.
 
 **우리 코드:** `SubwayGraph`가 사용할 로더와 탐색기를 외부에서 전달받을 수 있다.
 
@@ -158,11 +141,6 @@ def __init__(self, loader=None, finder_factory=RouteFinder):
 
 **현재 범위:** 덕 타이핑과 의존성 주입을 사용한다. 기본 구현을 import하는 의존은 남아 있으므로 완전한 추상화라고 설명하지 않는다.
 
----
-
-**발표 시 적용 범위:** 폴더를 나누거나 상속했다고 SOLID가 자동으로 충족되는 것은 아니다. 위의 책임 분리·비용 함수·공통 계약·기능 분리·주입 지점을 근거로 설명한다. `Route`의 탑승 구간 계산과 대안 탐색 일부는 여전히 `isinstance(edge, RideEdge)`를 사용하므로 모든 종류의 간선에 수정 없이 확장되는 구조는 아니다.
-
-<a id="flow"></a>
 ## 3. 경로 탐색 흐름
 
 ```text
@@ -172,49 +150,23 @@ CSV → CongestionDataLoader → SubwayGraph.build()
             → RouteFinder → Route → 프론트에서 결과 표시
 ```
 
-1. `_dijkstra()`는 비용이 작은 상태부터 꺼내 이동 가능한 간선을 확인한다. 더 좋은 경로를 발견하면 비용과 이전 이동 기록을 갱신한다.
-2. 도착하면 `_restore_route()`가 이전 기록을 따라 간선 목록을 복원한다.
-3. `best_route()`는 역 재방문이 있으면 순환 구간의 탑승 간선을 하나씩 제외한 경우를 다시 탐색한다.
-4. `route_options()`는 최단시간·최소환승 경로를 구하고, 최단 경로의 탑승 간선을 하나씩 제외해 두 번째 경로를 비교한다.
+1. `_dijkstra()`: 역이 아니라 **상태** 단위로 비용이 작은 것부터 넓혀 간다. → [탐색 상태](#탐색-상태-방향별-환승)
+2. `_restore_route()`: 이전 이동 기록을 거꾸로 따라 간선 목록을 복원한다.
+3. `best_route()`: 같은 물리적 역을 다시 지나는 경로를 걸러 낸다. → [재방문 제거와 대안 경로](#재방문-제거와-대안-경로)
+4. `route_options()`: 최단시간·최소환승·대안 세 경로를 만든다. → [결과 예시](#결과-예시-서울역--강남)
 
-상태는 `(현재 역코드, 직전 탑승역 코드, 환승 후 가야 할 역코드)`이다. 같은 정점이라도 진입·진출 방향에 따라 환승 조건이 다르기 때문에 역코드만으로 방문 기록을 합치지 않는다. 두 번째 경로는 최단 경로와 탑승 구간이 다른 대안이며, 시간이 같을 수도 있다.
+### 탐색 상태: 방향별 환승
 
-<a id="usage"></a>
-## 4. 사용 예시와 반환 규칙
+다익스트라의 상태는 `(현재 역코드, 직전 탑승역 코드, 환승 후 가야 할 역코드)`이다. 같은 정점이라도 진입·진출 방향에 따라 환승 조건이 다르기 때문에 역코드만으로 방문 기록을 합치지 않는다. 예를 들어 수서에서 가락시장에 들어와 8호선 송파 방향으로 갈아타면 122초, 문정 방향이면 112초다. 정점만으로 방문 기록을 합치면 이 차이가 사라진다.
 
-프로젝트 루트에서 Python 3으로 실행한다. `__init__.py` 없이 네임스페이스 패키지를 사용하므로 구체적인 모듈 경로로 import한다.
+### 재방문 제거와 대안 경로
 
-```python
-from classes.routing.subway_graph import SubwayGraph
-from classes.routing.route_finder import transfers_first
+싼 환승을 노려 직전 역을 왕복하는 후보처럼 같은 물리적 역을 다시 지나는 경로는, 순환 구간의 탑승 간선을 하나씩 제외해 다시 비교한다. 두 번째 경로는 첫 경로의 탑승 간선을 하나씩 제외하고 다시 탐색한 결과 중 가장 빠른 것을 고른다. 물리적 역을 재방문하지 않는 다른 경로라면 첫 경로의 탑승 간선이 적어도 하나 빠진다. 시간이 최단 경로와 같을 수도 있다. 따라서 비교 조회는 단일 최단시간 조회보다 비용이 크다.
 
-graph = SubwayGraph()
-graph.build()  # 기본 혼잡도: Data/Congestion. 한 번 구성한 후 재사용
+### 결과 예시: 서울역 → 강남
 
-options = graph.route_options("서울역", "강남")
-for name, route in options.items():
-    if route is None:
-        continue
-    print(name, route.total_time(), route.transfer_count(), route.stops())
-    print(route.avg_congestion("평일", "08:00"))
-
-# OCP 예시: 같은 탐색기에 다른 비용 기준 전달
-route = graph.shortest("서울역", "강남", priority=transfers_first)
-```
-
-| 호출 | 반환·처리 규칙 |
-|---|---|
-| `shortest()` | `Route` 또는 경로가 없으면 `None` |
-| `route_options()` | `fastest`, `fewest_transfers`, `second_fastest`별 `Route` 또는 `None` |
-| `total_time()` / `transfer_count()` | 탑승·환승 소요시간 합계(초) / 환승 횟수 |
-| `stops()` | `(탑승 구간 수, 총거리 m)`. 환승 거리 포함, 거리 누락 시 총거리는 `None` |
-| `ride_congestions(요일, 출발시각)` | 탑승 구간마다 `(간선, 진입 시간대, 혼잡도)` 목록. 환승 시간은 다음 진입 시각에 반영. 관측 범위 밖이면 시간대·혼잡도는 `None` |
-| `avg_congestion(요일, 출발시각)` | `ride_congestions`의 혼잡도 산술평균(%). 탑승이 없거나 하나라도 `None`이면 `None` |
-| `source(요일)` (`RideEdge`) | 혼잡도 출처: `measured`(실측) / `measured-9`(9호선 실측) / `generated`(추정) |
-
-- 역코드는 앞자리 0을 포함하는 문자열이다. 동명이역은 코드로 구분한다.
-- 요일은 `평일`, `토요일`, `일요일`, 시각은 `HH:MM`이다. 혼잡도 관측 범위는 05:30 이상 다음 날 01:00 미만이다.
-- 구성 전 조회는 `RuntimeError`, 잘못된 역·방향·요일 등의 입력은 `ValueError`로 알린다.
-- 혼잡도는 찾은 경로의 비교 정보이며 기본 경로 선택 비용에는 포함하지 않는다. 열차 대기시간·배차 시간표도 반영하지 않는다.
-- 기본 혼잡도 파일은 `Data/Congestion/congestion.csv`이다. 다른 혼잡도 파일을 쓰려면 `CongestionDataLoader(congestion_path=경로)`로 만든 로더를 `SubwayGraph(loader=loader)`에 전달한다. `CongestionDataLoader`는 `classes.loaders.data_loader`에서 import한다.
-- CSV 출처·컬럼·생성 방법은 [Data README](../Data/README.md)를 참고한다.
+| 반환 키 | 선택 기준 | 서울역 → 강남 |
+|---|---|---|
+| `fastest` | 총시간이 가장 짧은 경로. 동률이면 최소 환승 | 충무로·신사 환승, 22분 21초 |
+| `fewest_transfers` | 환승 횟수가 가장 적은 경로. 동률이면 최단시간 | 사당 환승, 23분 22초 |
+| `second_fastest` | 최단 경로와 탑승 구간이 다른 경로 중 가장 빠른 경로 | 충무로·교대 환승, 22분 49초 |
